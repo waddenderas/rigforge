@@ -1,5 +1,12 @@
 // ESI (EVE Swagger Interface) client – public + authenticated endpoints.
-const ESI = 'https://esi.evetech.net/latest';
+// ESI is called without a version prefix and pinned to a compatibility date.
+// CCP keeps at least a year of backward compatibility for a given date, so a
+// change on their side won't quietly alter the data this app reads. To adopt
+// newer API behaviour, move the date forward and test the app (Demo mode and a
+// character login) before publishing.
+const ESI = 'https://esi.evetech.net';
+export const COMPAT_DATE = '2026-11-30';
+const withCompat = (url) => `${url}${url.includes('?') ? '&' : '?'}compatibility_date=${COMPAT_DATE}`;
 
 // ── concurrency limiter ─────────────────────────────────────────────────────
 class Limiter {
@@ -44,7 +51,7 @@ async function request(url, { token, method = 'GET', body, noCache, queue = limi
       if (body) headers['Content-Type'] = 'application/json';
       let res;
       try {
-        res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+        res = await fetch(withCompat(url), { method, headers, body: body ? JSON.stringify(body) : undefined });
       } catch (e) {
         if (attempt < 3) { await sleep(800 * (attempt + 1)); continue; }
         throw new EsiError(0, `Network error contacting ESI (${e.message})`);

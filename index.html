@@ -10,6 +10,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Exo+2:wght@300;400;500;600&family=Share+Tech+Mono&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <!-- Anonymous visit counts (GoatCounter, no cookies). The query string is
+       dropped so the EVE login code in the callback URL is never sent. -->
+  <script>window.goatcounter = { path: function (p) { return String(p).split('?')[0]; } };</script>
+  <script data-goatcounter="https://waddenderas.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
   <!-- Optional deploy-time config (overrides js/config.js):
   <script>window.RIGFORGE_CONFIG = { clientId: 'your-client-id' };</script> -->
 </head>
@@ -52,6 +56,7 @@
 
   <footer class="footer">
     <span>RIGFORGE is a third-party tool. EVE Online and the EVE logo are the registered trademarks of CCP hf. All rights are reserved worldwide. This tool is not affiliated with or endorsed by CCP hf.</span>
+    <span>Privacy: your EVE login stays in your browser and is only sent to CCP. Visits are counted anonymously, without cookies.</span>
     <span id="data-stamp"></span>
   </footer>
 

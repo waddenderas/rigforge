@@ -20,6 +20,16 @@ function isk(v) {
   if (a >= 1e3) return `${s}${(a / 1e3).toFixed(1)}K`;
   return `${s}${a.toFixed(0)}`;
 }
+// Anonymous usage counts via GoatCounter (no cookies). Does nothing if the
+// script is blocked, and GoatCounter itself ignores localhost.
+function track(name, tries = 0) {
+  const gc = window.goatcounter;
+  if (gc && typeof gc.count === 'function') {
+    try { gc.count({ path: name, title: name, event: true }); } catch { /* ignore */ }
+    return;
+  }
+  if (tries < 10) setTimeout(() => track(name, tries + 1), 500);
+}
 const sign = (v) => (v == null ? '' : v >= 0 ? 'pos' : 'neg');
 const MARKET_TTL = 5 * 60_000;
 const store = {
@@ -971,8 +981,8 @@ document.addEventListener('click', async (e) => {
       renderAll();
       break;
     case 'resync': esi.clearCache('/characters/'); loadCharacter(); break;
-    case 'source': useSource(value); break;
-    case 'analyse': state.pasteText = $('#paste').value; analysePaste(); break;
+    case 'source': useSource(value); if (value === 'demo') track('demo'); break;
+    case 'analyse': state.pasteText = $('#paste').value; analysePaste(); track('paste-analyse'); break;
     case 'view': state.view = value; renderAll(); break;
     case 'set': setSetting(key, value); renderToolbar(); break;
     case 'hub': {
@@ -1078,7 +1088,7 @@ async function boot() {
 
   try {
     const s = await auth.handleCallback();
-    if (s) { state.source = 'esi'; store.set('source', 'esi'); toast(`Linked ${s.characterName}.`); }
+    if (s) { state.source = 'esi'; store.set('source', 'esi'); toast(`Linked ${s.characterName}.`); track('character-login'); }
   } catch (e) { toast(e.message, true); }
 
   renderAll();

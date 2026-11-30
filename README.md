@@ -1,55 +1,59 @@
-# RIGFORGE — Salvage & Rig Industry Console
+# RIGFORGE
 
-A web app for EVE Online industrialists. It:
+**Salvage and rig industry console for EVE Online.**
 
-1. **Reads your character's hangars** through EVE SSO + ESI (including salvage inside containers and ships), grouped by station / structure.
-2. **Extracts every rig manufacturing input**: T1 and T2 salvage, R.A.M. tools and Miniature Electronics. That is 45 material types, derived from the Static Data Export rather than hard-coded.
-3. **Finds every Tech 1 and Tech 2 rig you can build** (642 blueprints, all sizes) and the maximum number of runs your **salvage** supports, using CCP's material formula with blueprint ME and structure bonuses. Other inputs (R.A.M. tools, Miniature Electronics) never limit runs. They are used from stock first and the rest is costed as a purchase.
-4. **Prices each job at Jita, Amarr, Dodixie, Rens and Hek** with live ESI order books: salvage, purchased inputs, job installation cost (live system cost index, facility tax, SCC surcharge), sales tax and broker fees.
-5. **Checks each hub region's 30-day sales history** and caps every recommendation at what the market can realistically absorb.
-6. **Lists the jobs with expected profit, margin and sale likelihood per hub**, marks the best hub, and builds a **build plan** that splits the shared salvage between rigs and lists the extra non-salvage inputs to buy.
-7. **Sell desk:** finds the finished rigs already in your hangars, prices them at every hub *now*, recommends where to sell each one, and shows the gain or loss against selling in Jita. Prices move while jobs are running, so the hub chosen at build time may no longer be best.
+### ▶ Use it here: https://waddenderas.github.io/rigforge/
 
-No backend is needed. It is plain HTML/CSS/JS with no build step, so any static host works.
+Nothing to install. It runs in your browser.
 
 ---
 
-## Quick start (local)
+## What it does
 
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\serve.ps1
-```
+You tell RIGFORGE what salvage you have. It then works out which rigs you can build with it, what each job would cost and earn at the five main trade hubs, and how many of each rig the market will actually buy.
 
-Open <http://localhost:8080/>. **Demo** and **Paste** modes work immediately. Logging in with a character needs the one-time ESI registration below.
+- **Reads your hangars** (including salvage inside containers and ships) once you log in with your character.
+- **Finds every T1 and T2 rig you can build** from that salvage, at every size, and how many runs your salvage supports.
+- **Prices each job at Jita, Amarr, Dodixie, Rens and Hek** with live market data: materials, job installation cost, sales tax and broker fees.
+- **Checks 30 days of sales history** so it doesn't recommend building 40 rigs that sell 2 a week.
+- **Builds a plan** that shares your salvage between the most profitable rigs and gives you a shopping list for the other inputs, in EVE multibuy format.
+- **Sell desk:** finds finished rigs already in your hangars and tells you which hub to sell each one at today.
 
-## Registering the ESI application (once per deployment)
+## Three ways to use it
 
-1. Go to <https://developers.eveonline.com/applications> → **Create new application**.
-2. Connection type: **Authentication & API Access**.
-3. Scopes:
-   - `esi-assets.read_assets.v1`: hangar contents
-   - `esi-characters.read_blueprints.v1`: owned blueprints and their ME
-   - `esi-universe.read_structures.v1`: citadel names for asset locations
-4. Callback URL: the exact URL the app is served from, including the trailing slash, e.g.
-   `http://localhost:8080/` or `https://yourname.github.io/rigforge/`
-5. Copy the **Client ID** into `js/config.js` (`CLIENT_ID`), or set it without editing code by uncommenting the
-   `window.RIGFORGE_CONFIG = { clientId: '…' }` line in `index.html`.
+| Mode | What you do | Logs in? |
+|---|---|---|
+| **ESI link** | Log in with your EVE character. RIGFORGE reads your hangars and blueprints. | Yes |
+| **Paste** | In game, open your hangar in list view, select all (Ctrl+A), copy (Ctrl+C) and paste it in. | No |
+| **Demo** | Loads a sample haul so you can see how it works. | No |
 
-The app uses the **PKCE** flow, so there is **no secret key** and the Client ID is safe to publish.
-An application allows one callback URL, so register one application per deployment (e.g. one for localhost and one for production).
+Market prices work in every mode.
 
-## Hosting & sharing
+## Is it safe to log in?
 
-Upload the folder as-is to any static host:
+RIGFORGE asks EVE for read-only access to three things:
 
-| Host | How |
-|---|---|
-| **GitHub Pages** | Push the folder to a repo → Settings → Pages → deploy from branch. Callback: `https://<user>.github.io/<repo>/` |
-| **Netlify / Cloudflare Pages** | Drag-and-drop the folder (no build command, publish dir = root). |
-| **Any web server** | Serve the files over HTTPS. |
+- your assets (to find salvage and finished rigs)
+- your blueprints (to use their real ME)
+- structure names (to show where your items are)
 
-Everyone you share the URL with logs in with their own character. Tokens are stored only in **their** browser
-(`localStorage`). Nothing goes through your server: the browser talks directly to `login.eveonline.com` and `esi.evetech.net`.
+It can't move, sell or change anything.
+
+Your login token is stored only in your own browser. RIGFORGE has no server: your browser talks directly to CCP's login and ESI servers, and nothing about your character is sent to me or anyone else. Clicking **Log out** removes the token. You can also revoke access at any time on the [EVE third-party apps page](https://community.eveonline.com/support/third-party-applications/).
+
+All the code is in this repository if you'd like to check it.
+
+## Privacy
+
+- **No cookies and no accounts.** Your settings, saved plans and login token are kept in your browser's local storage, on your own device.
+- **Visit counts.** The site uses [GoatCounter](https://www.goatcounter.com/) to count visits and a few anonymous events (a character login, Demo mode used, a pasted list analysed). It does not use cookies or record who you are. Character names, assets and the login code are never sent to it.
+- **Fonts and images** load from Google Fonts and CCP's image server.
+
+## Problems and suggestions
+
+Found a bug, or a number that looks wrong? Please open an issue on the **Issues** tab of this repository. A screenshot and the rig or hub involved help a lot.
+
+---
 
 ## How the numbers are calculated
 
@@ -84,29 +88,6 @@ Everything can be changed under **Parameters**. If you are logged in and own a b
 
 Hauling cost and travel time aren't included. The **Location** column and a *here* tag on the hub where the stack already sits help you judge whether moving it is worth it.
 
-## Updating static data after an EVE patch
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\build-data.ps1
-```
-
-This downloads the SDE CSV conversion from fuzzwork.co.uk and regenerates `data/rigs.json`.
-
-## Project layout
-
-```
-index.html          app shell
-css/style.css       theme
-js/config.js        Client ID, scopes, trade hubs, default parameters
-js/auth.js          EVE SSO v2 (PKCE)
-js/esi.js           ESI client: paging, caching, retries, concurrency limit
-js/engine.js        manufacturing math, pricing, build-plan allocation
-js/app.js           UI and data flow
-data/rigs.json      generated rig blueprints + materials
-tools/build-data.ps1  regenerates data/rigs.json from the SDE
-tools/serve.ps1       local dev server
-```
-
 ## Known limitations
 
 - Prices come from the hub station's order book. Sales history is only published per **region**, so volume includes trades outside the hub station (in practice the hub dominates its region).
@@ -114,6 +95,75 @@ tools/serve.ps1       local dev server
 - History is fetched only for hub/rig pairs that are profitable, so the first load after downtime takes longer (roughly 20 s for a large stockpile).
 - Build time is shown but not used to rank jobs (no ISK/hour).
 - Invention (making T2 BPCs) is out of scope. T2 jobs assume you already hold the BPC.
+
+---
+
+## For developers
+
+RIGFORGE is plain HTML, CSS and JavaScript with no build step and no backend, so any static host works.
+
+### Run it locally
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\serve.ps1
+```
+
+Open <http://localhost:8080/>. **Demo** and **Paste** modes work straight away. Logging in with a character needs an ESI application whose callback is the localhost address (see below).
+
+### Register an ESI application (once per deployment)
+
+1. Go to <https://developers.eveonline.com/applications> and choose **Create new application**.
+2. Connection type: **Authentication & API Access**.
+3. Scopes:
+   - `esi-assets.read_assets.v1`: hangar contents
+   - `esi-characters.read_blueprints.v1`: owned blueprints and their ME
+   - `esi-universe.read_structures.v1`: citadel names for asset locations
+4. Callback URL: the exact URL the app is served from, including the trailing slash, e.g.
+   `http://localhost:8080/` or `https://yourname.github.io/rigforge/`
+5. Copy the **Client ID** into `js/config.js` (`CLIENT_ID`), or set it without editing code by uncommenting the
+   `window.RIGFORGE_CONFIG = { clientId: '…' }` line in `index.html`.
+
+The app uses the **PKCE** flow, so there is **no secret key** and the Client ID is safe to publish.
+An application allows one callback URL, so register one application per deployment (e.g. one for localhost and one for production).
+
+### Hosting your own copy
+
+Upload the folder as it is to any static host:
+
+| Host | How |
+|---|---|
+| **GitHub Pages** | Push the folder to a repo, then Settings → Pages → deploy from branch. Callback: `https://<user>.github.io/<repo>/` |
+| **Netlify / Cloudflare Pages** | Drag and drop the folder (no build command, publish dir = root). |
+| **Any web server** | Serve the files over HTTPS. |
+
+If you host your own copy, remove or replace the GoatCounter script in `index.html`, otherwise your visits are counted on this site's dashboard.
+
+### ESI compatibility date
+
+ESI calls go to unversioned routes with a `compatibility_date` parameter, set by `COMPAT_DATE` in `js/esi.js`. CCP keeps at least a year of backward compatibility for a given date. To pick up newer ESI behaviour, move the date forward, test Demo mode and a character login, then publish.
+
+### Updating static data after an EVE patch
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build-data.ps1
+```
+
+This downloads the SDE CSV conversion from fuzzwork.co.uk and regenerates `data/rigs.json`.
+
+### Project layout
+
+```
+index.html          app shell
+css/style.css       theme
+js/config.js        Client ID, scopes, trade hubs, default parameters
+js/auth.js          EVE SSO v2 (PKCE)
+js/esi.js           ESI client: paging, caching, retries, concurrency limit, compatibility date
+js/engine.js        manufacturing math, pricing, build-plan allocation
+js/app.js           UI and data flow
+data/rigs.json      generated rig blueprints + materials
+tools/build-data.ps1  regenerates data/rigs.json from the SDE
+tools/serve.ps1       local dev server
+```
 
 ---
 
