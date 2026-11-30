@@ -16,7 +16,7 @@ You tell RIGFORGE what salvage you have. It then works out which rigs you can bu
 - **Finds every T1 and T2 rig you can build** from that salvage, at every size, and how many runs your salvage supports.
 - **Prices each job at Jita, Amarr, Dodixie, Rens and Hek** with live market data: materials, job installation cost, sales tax and broker fees.
 - **Checks 30 days of sales history** so it doesn't recommend building 40 rigs that sell 2 a week.
-- **Builds a plan** that shares your salvage between the most profitable rigs and gives you a shopping list for the other inputs, in EVE multibuy format.
+- **Builds a plan** that shares your salvage between the most profitable rigs and gives you a shopping list for the other inputs that you can paste straight into EVE's multibuy window.
 - **Sell desk:** finds finished rigs already in your hangars and tells you which hub to sell each one at today.
 
 ## Three ways to use it
@@ -71,7 +71,7 @@ Found a bug, or a number that looks wrong? Please open an issue on the **Issues*
 | Revenue | Units × hub lowest sell (or highest buy) − sales tax − broker fee (broker only when listing sell orders) |
 | Margin | Profit ÷ gross sales |
 | Outlier guard | Hub prices above *N ×* CCP's global average traded price or the region's 30-day average (default 3×) are flagged ⚠ and left out of "best hub" and the plan. These are troll or stale single listings, common for rigs. |
-| Build plan | Greedy: take the rig with the highest profit per run, build as many runs as salvage allows **capped at its sellable runs**, remove the salvage and in-stock inputs it uses, repeat. The plan footer lists every non-salvage input still to buy. **Copy build list** also outputs it in EVE multibuy format |
+| Build plan | Greedy: take the rig with the highest profit per run, build as many runs as salvage allows **capped at its sellable runs**, remove the salvage and in-stock inputs it uses, repeat. The plan footer lists every non-salvage input still to buy. **Copy build list** copies the jobs as tab-separated text that pastes into a spreadsheet. **Copy shopping list** copies the inputs to buy, ready for EVE's multibuy window |
 
 Defaults assume Accounting V / Broker Relations V, an NPC station in Jita, ME 10 for T1 and ME 2 for invented T2 BPCs.
 Everything can be changed under **Parameters**. If you are logged in and own a blueprint, its real ME is used.
