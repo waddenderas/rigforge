@@ -1,7 +1,7 @@
 import { HUBS, DEFAULT_SETTINGS, CALLBACK_URL, SCOPES } from './config.js';
 import * as auth from './auth.js';
 import * as esi from './esi.js';
-import { findJobs, priceAll, buildPlan, isOutlier, usable, summarizeHistory, histKey, appraiseHolding } from './engine.js';
+import { findJobs, priceAll, buildPlan, isOutlier, usable, summarizeHistory, histKey, appraiseHolding, sizeMatches, migrateSize, RIG_SIZES } from './engine.js';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 const $ = (s, r = document) => r.querySelector(s);
@@ -67,6 +67,13 @@ const state = {
   busy: null,
 };
 const S = state.settings;
+// One-time migration: the old single-choice size dropdown ('all' | 'Capital' | '!Capital') → list of sizes.
+if ('size' in S) {
+  if (!store.get('settings', {}).sizes) S.sizes = migrateSize(S.size);
+  delete S.size;
+  store.set('settings', S);
+}
+if (!Array.isArray(S.sizes) || !S.sizes.length) S.sizes = [...RIG_SIZES];
 const activeHubs = () => HUBS.filter((h) => S.hubs.includes(h.id));
 /** Hubs priced on the Sell desk: the active ones, plus Jita for the reference delta. */
 const sellHubs = () => HUBS.filter((h) => S.hubs.includes(h.id) || h.id === 'jita');
@@ -578,14 +585,17 @@ function renderToolbar() {
   $('#toolbar').innerHTML = `
     ${seg('view', state.view, [['jobs', 'Job board'], ['plan', 'Build plan'], ['sell', `Sell desk${state.holdings.length ? ` · ${state.holdings.length}` : ''}`]], 'view')}
     ${seg('tech', S.tech, [['all', 'All'], ['1', 'T1'], ['2', 'T2']], 'set')}
-    <label class="field"><span>Size</span><select class="input" data-setting="size">${[['all', 'All sizes'], ['Small', 'Small'], ['Medium', 'Medium'], ['Large', 'Large'], ['Capital', 'Capital']].map(([v, l]) => `<option value="${v}"${S.size === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <div class="field"><span>Size</span><div class="seg" role="group" aria-label="Rig sizes">${RIG_SIZES.map((s) => {
+      const on = S.sizes.includes(s);
+      return `<button class="${on ? 'on' : ''}" data-action="size" data-value="${s}" aria-pressed="${on}" title="${on ? 'Click to exclude' : 'Click to include'} ${s} rigs">${s}</button>`;
+    }).join('')}</div></div>
     ${state.view === 'jobs'
       ? `<label class="field"><span>Show</span><select class="input" data-setting="metric">${[['profit', 'Expected profit'], ['perRun', 'Profit / run'], ['margin', 'Margin %']].map(([v, l]) => `<option value="${v}"${S.metric === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`
       : state.view === 'plan'
         ? `<label class="field"><span>Sell at</span><select class="input" data-setting="planHub">${[['best', 'Best hub per rig'], ...activeHubs().map((h) => [h.id, h.name])].map(([v, l]) => `<option value="${v}"${S.planHub === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`
         : ''}
     <span class="spacer"></span>
-    ${state.view === 'plan' ? '<button class="btn ghost sm" data-action="save-plan" title="Remember this plan\'s hub and price per rig so the Sell desk can show how the market moved">Save plan</button><button class="btn ghost sm" data-action="copy-plan">Copy build list</button>' : ''}
+    ${state.view === 'plan' ? '<button class="btn ghost sm" data-action="save-plan" title="Remember this plan\'s hub and price per rig so the Sell desk can show how the market moved">Save plan</button><button class="btn ghost sm" data-action="copy-plan" title="Copy the jobs as tab-separated text (pastes into a spreadsheet) and save the plan for the Sell desk">Copy build list</button><button class="btn ghost sm" data-action="copy-shop" title="Copy the inputs still to buy, ready to paste into EVE\'s multibuy window">Copy shopping list</button>' : ''}
     <button class="btn sm" data-action="refresh-market">⟳ Refresh market</button>`;
 }
 
@@ -836,7 +846,7 @@ function sellView() {
       : 'No assembled rigs were found in your hangars, containers or ship cargo. Rigs fitted to ships are ignored because they cannot be sold.'}</p></div>`;
   }
   const rows0 = state.appraisals.filter(({ rig }) => rig
-    && (S.tech === 'all' || String(rig.tech) === String(S.tech)) && (S.size === 'all' || rig.size === S.size));
+    && (S.tech === 'all' || String(rig.tech) === String(S.tech)) && sizeMatches(S.sizes, rig.size));
   if (!rows0.length) return '<div class="empty"><h3>No rigs match the filters</h3><p>Relax the tech / size filters to see all held rigs.</p></div>';
 
   let units = 0, jitaVal = 0, recVal = 0, uplift = 0, jitaBest = 0, moved = 0, planned = 0;
@@ -948,7 +958,7 @@ function showSetup() {
 }
 
 // ── events ──────────────────────────────────────────────────────────────────
-const JOB_KEYS = new Set(['tech', 'size', 'meT1', 'meT2', 'useOwnedBp', 'ownedOnly', 'structMatBonus']);
+const JOB_KEYS = new Set(['tech','meT1', 'meT2', 'useOwnedBp', 'ownedOnly', 'structMatBonus']);
 let debounce;
 function setSetting(key, value) {
   const def = DEFAULT_SETTINGS[key];
@@ -985,6 +995,14 @@ document.addEventListener('click', async (e) => {
     case 'analyse': state.pasteText = $('#paste').value; analysePaste(); track('paste-analyse'); break;
     case 'view': state.view = value; renderAll(); break;
     case 'set': setSetting(key, value); renderToolbar(); break;
+    case 'size': {
+      const on = S.sizes.includes(value);
+      if (on && S.sizes.length === 1) { toast('At least one rig size must stay switched on.'); return; }
+      S.sizes = RIG_SIZES.filter((s) => (s === value ? !on : S.sizes.includes(s)));
+      store.set('settings', S);
+      recompute();
+      break;
+    }
     case 'hub': {
       const on = S.hubs.includes(value);
       if (on && S.hubs.length === 1) return;
@@ -1019,11 +1037,19 @@ document.addEventListener('click', async (e) => {
       const p = state.plans[S.planHub] || state.plans.best;
       if (!p) return;
       savePlanSnapshot(p);
-      const jobsTxt = p.plan.map(({ job, res, hubId }) => `${job.rig.name} x${res.runs}\t${HUBS.find((h) => h.id === hubId).name}\t${Math.round(res.profit)} ISK`).join('\n');
-      const shop = Object.entries(p.shopping);
-      const txt = `BUILD\n${jobsTxt}${shop.length ? `\n\nBUY (multibuy)\n${shop.map(([t, s]) => `${matName(t)} ${s.qty}`).join('\n')}` : ''}`;
+      const rows = p.plan.map(({ job, res, hubId }) => `${job.rig.name}\t${res.runs}\t${hubName(hubId)}\t${Math.round(res.profit)}`);
+      const txt = ['Rig\tRuns\tSell at\tExpected profit (ISK)', ...rows].join('\n');
       try { await navigator.clipboard.writeText(txt); toast('Build list copied and plan saved for the Sell desk.'); } catch { toast('Clipboard unavailable – plan saved for the Sell desk.', true); }
       renderAll();
+      break;
+    }
+    case 'copy-shop': {
+      const p = state.plans[S.planHub] || state.plans.best;
+      if (!p) return;
+      const shop = Object.entries(p.shopping);
+      if (!shop.length) { toast('Nothing to buy: your hangars cover every input for this plan.'); break; }
+      const txt = shop.map(([t, s]) => `${matName(t)} ${s.qty}`).join('\n');
+      try { await navigator.clipboard.writeText(txt); toast(`Shopping list copied (${shop.length} items). Paste it into the multibuy window in game.`); } catch { toast('Clipboard unavailable.', true); }
       break;
     }
     case 'sell-sort':

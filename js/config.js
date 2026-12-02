@@ -56,7 +56,7 @@ export const DEFAULT_SETTINGS = {
   useOwnedBp: true,        // use ME from blueprints found on the character
   ownedOnly: false,        // only list rigs whose blueprint the character owns
   tech: 'all',             // all | 1 | 2
-  size: 'all',             // all | Small | Medium | Large | Capital
+  sizes: ['Small', 'Medium', 'Large', 'Capital'],   // rig sizes switched on (any combination, at least one)
   hubs: ['jita', 'amarr', 'dodixie', 'rens', 'hek'],
   planHub: 'best',         // best | <hub id>
   metric: 'profit',        // profit | margin | perRun

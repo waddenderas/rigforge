@@ -36,12 +36,26 @@ export function maxRuns(rig, stock, mult, cap = Infinity) {
   return lo;
 }
 
+export const RIG_SIZES = ['Small', 'Medium', 'Large', 'Capital'];
+
+/** Size filter: the list of sizes switched on. Missing/empty list = every size. */
+export function sizeMatches(sizes, size) {
+  return !Array.isArray(sizes) || !sizes.length || sizes.includes(size);
+}
+
+/** Convert the old single-choice setting ('all' | 'Capital' | '!Capital') to a list of sizes. */
+export function migrateSize(old) {
+  if (!old || old === 'all') return [...RIG_SIZES];
+  if (old.startsWith('!')) return RIG_SIZES.filter((s) => s !== old.slice(1));
+  return RIG_SIZES.includes(old) ? [old] : [...RIG_SIZES];
+}
+
 /** Build the list of craftable jobs (independent of each other) from the salvage stockpile. */
 export function findJobs(data, stock, settings, blueprints) {
   const jobs = [];
   for (const rig of data.rigs) {
     if (settings.tech !== 'all' && String(rig.tech) !== String(settings.tech)) continue;
-    if (settings.size !== 'all' && rig.size !== settings.size) continue;
+    if (!sizeMatches(settings.sizes, rig.size)) continue;
     const owned = blueprints ? blueprints[rig.bp] : null;
     if (settings.ownedOnly && blueprints && !owned) continue;
     const me = settings.useOwnedBp && owned ? owned.me : (rig.tech === 2 ? settings.meT2 : settings.meT1);
