@@ -1,7 +1,7 @@
 import { HUBS, DEFAULT_SETTINGS, CALLBACK_URL, SCOPES } from './config.js';
 import * as auth from './auth.js';
 import * as esi from './esi.js';
-import { findJobs, priceAll, buildPlan, isOutlier, usable, summarizeHistory, histKey, appraiseHolding, sizeMatches, migrateSize, RIG_SIZES } from './engine.js';
+import { findJobs, priceAll, buildPlan, isOutlier, usable, summarizeHistory, histKey, appraiseHolding, sizeMatches, migrateSize, RIG_SIZES, liveSavedJob } from './engine.js';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 const $ = (s, r = document) => r.querySelector(s);
@@ -57,6 +57,9 @@ const state = {
   holdings: [],                // finished rigs held: [{t, qty, locId, locName}]
   appraisals: [],              // [{h, rig, a}] – sell-desk pricing for holdings
   planSnapshot: store.get('planSnapshot', {}),   // rigId → {hub, price, ts} saved with the build plan
+  savedPlans: store.get('savedPlans', []),       // full saved build plans (newest first), with built/sold ticks
+  savedLive: {},                                 // planId → [live result per job]
+  selectedPlan: null,
   rigById: new Map(), rigNames: new Map(),
   system: null, systemFor: null, liveIndex: null,
   jobs: [], plans: {},
@@ -364,6 +367,9 @@ async function ensureHistory(gen) {
       if (r && !r.noMarket && r.perRun > 0) want(hub, j.rig.id);
     }
   }
+  for (const { p, sj } of openSavedJobs()) {
+    for (const hub of savedHubsFor(p)) if ((state.market[hub.id] || {})[sj.rigId]) want(hub, sj.rigId);
+  }
   for (const h of state.holdings) {
     for (const hub of sellHubs()) {
       if ((state.market[hub.id] || {})[h.t]) want(hub, h.t);
@@ -393,7 +399,7 @@ async function recompute() {
   const jobs = findJobs(state.data, state.stock, S, state.blueprints);
   state.jobs = jobs;
   renderAll();
-  if (!Object.keys(state.stock).length && !state.holdings.length) { state.plans = {}; state.appraisals = []; renderAll(); return; }
+  if (!Object.keys(state.stock).length && !state.holdings.length && !openSavedJobs().length) { state.plans = {}; state.appraisals = []; renderAll(); return; }
 
   try {
     setProgress(0, 0, 'Syncing industry indices');
@@ -403,6 +409,8 @@ async function recompute() {
     await ensureMarket([...types], gen);
     // Finished rigs in the hangar: price at every hub, plus Jita for the delta even if Jita is switched off.
     if (state.holdings.length) await ensureMarket([...new Set(state.holdings.map((h) => h.t))], gen, sellHubs());
+    // Saved plans: their rigs and inputs at every hub they may sell at.
+    for (const [hubs, types] of savedPlanNeeds()) await ensureMarket(types, gen, hubs);
   } catch (e) {
     console.error(e);
     toast(`Market data error: ${e.message}`, true);
@@ -427,6 +435,13 @@ function reprice() {
   for (const key of ['best', ...e.hubs.map((h) => h.id)]) state.plans[key] = buildPlan(state.jobs, e, key);
   const jita = HUBS.find((h) => h.id === 'jita');
   state.appraisals = state.holdings.map((h) => ({ h, rig: state.rigById.get(h.t), a: appraiseHolding(h, e.hubs, jita, e) }));
+  state.savedLive = {};
+  for (const p of state.savedPlans) {
+    state.savedLive[p.id] = p.jobs.map((sj) => {
+      const rig = state.rigById.get(sj.rigId);
+      return rig ? liveSavedJob(sj, rig, savedHubsFor(p), e) : null;
+    });
+  }
   renderAll();
 }
 
@@ -583,19 +598,20 @@ function renderKpis() {
 function renderToolbar() {
   const seg = (key, cur, opts, action) => `<div class="seg">${opts.map(([v, l]) => `<button class="${String(cur) === String(v) ? 'on' : ''}" data-action="${action}" data-key="${key}" data-value="${v}">${l}</button>`).join('')}</div>`;
   $('#toolbar').innerHTML = `
-    ${seg('view', state.view, [['jobs', 'Job board'], ['plan', 'Build plan'], ['sell', `Sell desk${state.holdings.length ? ` · ${state.holdings.length}` : ''}`]], 'view')}
-    ${seg('tech', S.tech, [['all', 'All'], ['1', 'T1'], ['2', 'T2']], 'set')}
+    ${seg('view', state.view, [['jobs', 'Job board'], ['plan', 'Build plan'], ['sell', `Sell desk${state.holdings.length ? ` · ${state.holdings.length}` : ''}`], ['saved', `Saved plans${state.savedPlans.length ? ` · ${state.savedPlans.length}` : ''}`]], 'view')}
+    ${state.view === 'saved' ? '' : `${seg('tech', S.tech, [['all', 'All'], ['1', 'T1'], ['2', 'T2']], 'set')}
     <div class="field"><span>Size</span><div class="seg" role="group" aria-label="Rig sizes">${RIG_SIZES.map((s) => {
       const on = S.sizes.includes(s);
       return `<button class="${on ? 'on' : ''}" data-action="size" data-value="${s}" aria-pressed="${on}" title="${on ? 'Click to exclude' : 'Click to include'} ${s} rigs">${s}</button>`;
-    }).join('')}</div></div>
+    }).join('')}</div></div>`}
     ${state.view === 'jobs'
       ? `<label class="field"><span>Show</span><select class="input" data-setting="metric">${[['profit', 'Expected profit'], ['perRun', 'Profit / run'], ['margin', 'Margin %']].map(([v, l]) => `<option value="${v}"${S.metric === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`
       : state.view === 'plan'
         ? `<label class="field"><span>Sell at</span><select class="input" data-setting="planHub">${[['best', 'Best hub per rig'], ...activeHubs().map((h) => [h.id, h.name])].map(([v, l]) => `<option value="${v}"${S.planHub === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`
         : ''}
     <span class="spacer"></span>
-    ${state.view === 'plan' ? '<button class="btn ghost sm" data-action="save-plan" title="Remember this plan\'s hub and price per rig so the Sell desk can show how the market moved">Save plan</button><button class="btn ghost sm" data-action="copy-plan" title="Copy the jobs as tab-separated text (pastes into a spreadsheet) and save the plan for the Sell desk">Copy build list</button><button class="btn ghost sm" data-action="copy-shop" title="Copy the inputs still to buy, ready to paste into EVE\'s multibuy window">Copy shopping list</button>' : ''}
+    ${state.view === 'plan' ? '<button class="btn ghost sm" data-action="save-plan" title="Save the full plan to the Saved plans tab to track live profit and tick jobs off as built and sold">Save plan</button><button class="btn ghost sm" data-action="copy-plan" title="Copy the jobs as tab-separated text (pastes into a spreadsheet) and save the plan for the Sell desk">Copy build list</button><button class="btn ghost sm" data-action="copy-shop" title="Copy the inputs still to buy, ready to paste into EVE\'s multibuy window">Copy shopping list</button>' : ''}
+    ${state.view === 'saved' && state.savedPlans.length ? '<button class="btn ghost sm" data-action="sp-delete" style="--c:var(--neg)">Delete this plan</button>' : ''}
     <button class="btn sm" data-action="refresh-market">⟳ Refresh market</button>`;
 }
 
@@ -650,6 +666,7 @@ function rigCell(j, inputsTag = false) {
 
 function renderView() {
   const el = $('#view');
+  if (state.view === 'saved') { el.innerHTML = savedView(); return; }
   if (!state.source || (!Object.keys(state.stock).length && !state.holdings.length && !state.busy)) { el.innerHTML = welcome(); return; }
   if (state.busy && !state.jobs.length && !state.holdings.length) { el.innerHTML = `<div class="empty"><h3>${esc(state.busy)}…</h3><p>Reading assets through ESI.</p></div>`; return; }
   if (state.view === 'sell') { el.innerHTML = sellView(); return; }
@@ -821,9 +838,61 @@ function savePlanSnapshot(p) {
   store.set('planSnapshot', snap);
 }
 
+// ── saved plans ─────────────────────────────────────────────────────────────
+const MAX_SAVED_PLANS = 30;
+const persistSaved = () => store.set('savedPlans', state.savedPlans);
+
+/** Hubs a saved plan may sell at: every active hub when it was saved as "best hub per rig", else its fixed hub. */
+function savedHubsFor(p) {
+  if (p.planHub === 'best') return activeHubs().length ? activeHubs() : HUBS;
+  return HUBS.filter((h) => h.id === p.planHub);
+}
+/** Jobs in saved plans that aren't sold yet (they still need live prices). */
+function openSavedJobs() {
+  const out = [];
+  for (const p of state.savedPlans) for (const sj of p.jobs) if (!sj.sold) out.push({ p, sj });
+  return out;
+}
+/** [[hubs, typeIds]] of market data the saved plans need. */
+function savedPlanNeeds() {
+  const byKey = new Map();
+  for (const { p, sj } of openSavedJobs()) {
+    const hubs = savedHubsFor(p);
+    const k = hubs.map((h) => h.id).join(',');
+    if (!byKey.has(k)) byKey.set(k, [hubs, new Set()]);
+    const types = byKey.get(k)[1];
+    types.add(sj.rigId);
+    if (!sj.built) for (const m of sj.mats) types.add(m.t);
+  }
+  return [...byKey.values()].map(([hubs, types]) => [hubs, [...types]]);
+}
+
+/** Store the whole plan as it is now, so it can be tracked against live prices later. */
+function saveFullPlan(p, planHub) {
+  const now = Date.now();
+  const jobs = p.plan.map(({ job, hubId, res }) => ({
+    rigId: job.rig.id, runs: res.runs, units: res.units, me: job.me, mult: job.mult, hubId,
+    price: res.price, gross: res.gross, fees: res.fees,
+    salvageCost: res.salvageCost, inputCost: res.inputCost, jobCost: res.jobCost,
+    profit: res.profit, margin: res.margin,
+    mats: res.mats.map((m) => ({ t: m.t, s: m.s, total: m.total, fromStock: m.fromStock, buy: m.buy })),
+    built: null, sold: null,
+  }));
+  const saved = {
+    id: `p${now.toString(36)}`, savedAt: now, planHub,
+    profit: jobs.reduce((a, j) => a + j.profit, 0), gross: jobs.reduce((a, j) => a + j.gross, 0),
+    jobs,
+  };
+  state.savedPlans = [saved, ...state.savedPlans].slice(0, MAX_SAVED_PLANS);
+  state.selectedPlan = saved.id;
+  persistSaved();
+  return saved;
+}
+
 const hubName = (id) => HUBS.find((h) => h.id === id)?.name || id;
-const signedPct = (v) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%`);
-const signedIsk = (v) => (v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : v === 0 ? '±' : ''}${isk(v)}`);
+// Values that round to zero print as 0 (no stray minus sign from floating-point noise).
+const signedPct = (v) => (v == null || !Number.isFinite(v) ? '—' : Math.abs(v) < 0.0005 ? '0.0%' : `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%`);
+const signedIsk = (v) => (v == null || !Number.isFinite(v) ? '—' : Math.abs(v) < 0.5 ? '±0' : `${v > 0 ? '+' : ''}${isk(v)}`);
 function ago(ts) {
   const h = (Date.now() - ts) / 3_600_000;
   return h < 1 ? 'just now' : h < 24 ? `${Math.round(h)}h ago` : `${Math.round(h / 24)}d ago`;
@@ -941,6 +1010,96 @@ function sellView() {
     <p class="hint sell-note">Hub prices are live order books (lowest ${S.sellMode === 'buy' ? 'buy order' : 'sell order'} at the hub station; percentages are vs Jita). The recommended hub maximises net proceeds after tax${S.sellMode === 'sell' ? ' and broker fees' : ''}${S.liquidityCheck ? `, counting only units the region can absorb in ${S.sellWindow} days` : ''}. Outlier listings are never recommended. Hauling cost and travel time are not included, so check the location before moving stock for a small uplift. Rigs fitted to ships are ignored.</p>`;
 }
 
+// ── saved plans view ────────────────────────────────────────────────────────
+const signedPp = (v) => (v == null || !Number.isFinite(v) ? '—' : Math.abs(v) < 0.0005 ? '0.0 pp' : `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)} pp`);
+const fmtWhen = (ts) => new Date(ts).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+function planLiveTotals(p) {
+  const live = state.savedLive[p.id] || [];
+  let profit = 0, gross = 0, unpriced = 0, built = 0, sold = 0, realised = 0, savedSold = 0;
+  p.jobs.forEach((sj, i) => {
+    const L = live[i];
+    if (sj.built) built++;
+    if (sj.sold) { sold++; realised += L?.profit ?? 0; savedSold += sj.profit; }
+    if (!L || L.noMarket) { unpriced++; return; }
+    profit += L.profit; gross += L.gross;
+  });
+  return { profit, gross, margin: gross ? profit / gross : null, unpriced, built, sold, realised, savedSold, n: p.jobs.length };
+}
+
+function savedView() {
+  const plans = state.savedPlans;
+  if (!plans.length) {
+    return `<div class="empty"><h3>No saved plans yet</h3><p>Open the <b>Build plan</b> tab and press <b>Save plan</b>. The full plan is stored here so you can track its live profit while the jobs run, and tick each job off as it is built and sold.</p></div>`;
+  }
+  const sel = plans.find((p) => p.id === state.selectedPlan) || plans[0];
+  const live = state.savedLive[sel.id] || [];
+  const T = planLiveTotals(sel);
+
+  const cards = plans.map((p) => {
+    const t = planLiveTotals(p);
+    const d = t.unpriced === t.n ? null : t.profit - p.profit;
+    return `<button class="pcard${p.id === sel.id ? ' on' : ''}" data-action="sp-select" data-value="${p.id}">
+      <span class="label">${fmtWhen(p.savedAt)}</span>
+      <b>${p.jobs.length} jobs · ${p.planHub === 'best' ? 'Best hub' : esc(hubName(p.planHub))}</b>
+      <span class="mono">${isk(p.profit)} → <span class="${sign(t.profit)}">${t.unpriced === t.n ? '…' : isk(t.profit)}</span> <span class="${sign(d)}">${signedIsk(d)}</span></span>
+      <span class="prog" title="${t.built} built · ${t.sold} sold of ${t.n}"><i class="b" style="width:${(t.built / t.n) * 100}%"></i><i class="s" style="width:${(t.sold / t.n) * 100}%"></i></span>
+      <span class="sub">${t.built}/${t.n} built · ${t.sold}/${t.n} sold</span></button>`;
+  }).join('');
+
+  const rows = sel.jobs.map((sj, i) => {
+    const rig = state.rigById.get(sj.rigId);
+    if (!rig) return '';
+    const L = live[i];
+    const savedCost = sj.salvageCost + sj.inputCost + sj.jobCost;
+    const priced = L && !L.noMarket;
+    const dProfit = priced ? L.profit - sj.profit : null;
+    const dPrice = priced && sj.price ? (L.price - sj.price) / sj.price : null;
+    const dMargin = priced ? L.margin - sj.margin : null;
+    const lock = (what) => `<span class="lock" title="${what}">●</span>`;
+
+    let hubCell = `<span class="best-hub">${esc(hubName(sj.hubId))}</span>`;
+    if (sj.sold) hubCell = `<span class="best-hub">${esc(hubName(sj.sold.hub))}</span><div class="m">sold ${fmtWhen(sj.sold.at)}</div>`;
+    else if (L?.moved) hubCell = `<span class="m" style="text-decoration:line-through">${esc(hubName(sj.hubId))}</span> <span class="best-hub warn">→ ${esc(hubName(L.hubId))}</span><div class="m">best hub moved</div>`;
+    else if (sel.planHub === 'best') hubCell += '<div class="m">still best</div>';
+    else hubCell += '<div class="m">fixed hub</div>';
+
+    const priceCell = sj.sold
+      ? `<input class="input sold-price" type="number" step="0.01" min="0" value="${sj.sold.price}" data-sp-price="${sel.id}:${i}" title="Price you actually sold at (per unit)">`
+      : `${isk(sj.price)} → ${priced ? isk(L.price) : 'no orders'} <div class="m"><span class="${sign(dPrice)}">${signedPct(dPrice)}</span>${L?.outlier ? ' · ⚠ outlier' : ''}</div>`;
+
+    return `<tr class="job static${sj.sold ? ' done' : sj.built ? ' built' : ''}">
+      <td class="tick"><label class="check" title="Job built – locks input and job costs at today's prices"><input type="checkbox" data-action="sp-built" data-key="${sel.id}" data-value="${i}"${sj.built ? ' checked' : ''}></label></td>
+      <td class="tick"><label class="check" title="Output sold – locks the sale price"><input type="checkbox" data-action="sp-sold" data-key="${sel.id}" data-value="${i}"${sj.sold ? ' checked' : ''}></label></td>
+      <td>${rigCell({ rig, owned: null })}</td>
+      <td><span class="runs">${num(sj.runs)}</span></td>
+      <td>${hubCell}</td>
+      <td class="mono">${priceCell}</td>
+      <td class="mono">${isk(savedCost)} → ${isk(L?.cost)}${sj.built ? lock(`Locked when built ${fmtWhen(sj.built.at)}`) : ''}</td>
+      <td class="mono">${isk(sj.profit)}</td>
+      <td class="mono ${sign(L?.profit)}">${priced ? isk(L.profit) : '—'}${sj.sold ? lock('Realised') : ''}</td>
+      <td class="mono"><span class="${sign(dProfit)}">${signedIsk(dProfit)}</span><div class="m">${sj.profit ? signedPct(dProfit != null ? dProfit / Math.abs(sj.profit) : null) : ''}</div></td>
+      <td class="mono">${pct(sj.margin)} → <span class="${sign(L?.profit)}">${priced ? pct(L.margin) : '—'}</span><div class="m"><span class="${sign(dMargin)}">${signedPp(dMargin)}</span></div></td>
+    </tr>`;
+  }).join('');
+
+  const dTotal = T.profit - sel.profit;
+  const savedMargin = sel.gross ? sel.profit / sel.gross : null;
+  const stat = (label, v, sub = '', cls = '') => `<div class="sstat ${cls}"><span class="label">${label}</span><b>${v}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
+  return `<div class="pcards">${cards}</div>
+    <div class="sell-summary">
+      ${stat('Saved profit', `${isk(sel.profit)} ISK`, `${fmtWhen(sel.savedAt)} · ${sel.planHub === 'best' ? 'best hub per rig' : `sell at ${esc(hubName(sel.planHub))}`}`)}
+      ${stat('Live profit', `<span class="${sign(T.profit)}">${isk(T.profit)} ISK</span>`, T.unpriced ? `${T.unpriced} job${T.unpriced > 1 ? 's' : ''} without a live price` : 'today’s prices, locks applied', 'gold')}
+      ${stat('Δ vs saved', `<span class="${sign(dTotal)}">${signedIsk(dTotal)} ISK</span>`, sel.profit ? signedPct(dTotal / Math.abs(sel.profit)) : '')}
+      ${stat('Margin', `${pct(savedMargin)} → ${pct(T.margin)}`, signedPp(T.margin != null && savedMargin != null ? T.margin - savedMargin : null))}
+      ${stat('Progress', `${T.built}/${T.n} built · ${T.sold}/${T.n} sold`, T.sold ? `realised ${isk(T.realised)} (planned ${isk(T.savedSold)})` : 'tick jobs off as you go')}
+    </div>
+    <div class="table-wrap"><table class="jobs saved">
+      <thead><tr><th class="tick">Built</th><th class="tick">Sold</th><th>Rig</th><th>Runs</th><th>Sell at</th><th>Unit price saved → now</th><th>Costs saved → now</th><th>Profit saved</th><th>Profit now</th><th>Δ profit</th><th>Margin saved → now</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    <p class="hint sell-note">Live profit reprices every input and output with today's order books and your current tax, fee and job-cost parameters. Ticking <b>Built</b> locks that job's input and job costs at the moment you tick it, because you've paid them. Ticking <b>Sold</b> locks the sale price, which you can edit to what you actually got. ${sel.planHub === 'best' ? 'This plan was saved with <b>Best hub per rig</b>, so each unsold job\'s hub is re-chosen live from the active hubs, weighing price against how much the market can absorb.' : `This plan sells at a fixed hub (${esc(hubName(sel.planHub))}).`} Saved plans are kept in this browser (up to ${MAX_SAVED_PLANS}).</p>`;
+}
+
 function showSetup() {
   $('#modal').innerHTML = `<div class="modal-bg" data-action="close-modal"><section class="panel modal" data-stop>
     <div class="panel-head"><h2>ESI application required</h2></div>
@@ -1030,7 +1189,13 @@ document.addEventListener('click', async (e) => {
       break;
     case 'save-plan': {
       const p = state.plans[S.planHub] || state.plans.best;
-      if (p) { savePlanSnapshot(p); toast(`Plan saved – the Sell desk will compare ${p.plan.length} rigs against today's prices.`); renderAll(); }
+      if (!$('#progress').hidden) { toast('Market data is still loading – save the plan once it has finished, so it reflects final prices.', true); break; }
+      if (!p || !p.plan.length) { toast('Nothing to save: the plan has no jobs.', true); break; }
+      savePlanSnapshot(p);
+      saveFullPlan(p, state.plans[S.planHub] ? S.planHub : 'best');
+      reprice();
+      toast(`Plan saved (${p.plan.length} jobs). Track it on the Saved plans tab.`);
+      track('save-plan');
       break;
     }
     case 'copy-plan': {
@@ -1052,6 +1217,36 @@ document.addEventListener('click', async (e) => {
       try { await navigator.clipboard.writeText(txt); toast(`Shopping list copied (${shop.length} items). Paste it into the multibuy window in game.`); } catch { toast('Clipboard unavailable.', true); }
       break;
     }
+    case 'sp-select': state.selectedPlan = value; renderAll(); break;
+    case 'sp-delete': {
+      const p = state.savedPlans.find((x) => x.id === state.selectedPlan) || state.savedPlans[0];
+      if (!p) break;
+      if (!confirm(`Delete the plan saved ${fmtWhen(p.savedAt)} (${p.jobs.length} jobs)? Its built/sold ticks are lost and this can't be undone.`)) break;
+      state.savedPlans = state.savedPlans.filter((x) => x.id !== p.id);
+      state.selectedPlan = state.savedPlans[0]?.id || null;
+      delete state.savedLive[p.id];
+      persistSaved(); renderAll();
+      break;
+    }
+    case 'sp-built':
+    case 'sp-sold': {
+      const p = state.savedPlans.find((x) => x.id === key);
+      const sj = p?.jobs[+value];
+      if (!sj) break;
+      const L = state.savedLive[p.id]?.[+value];
+      const now = Date.now();
+      const lockCosts = () => ({ salvageCost: L?.salvageCost ?? sj.salvageCost, inputCost: L?.inputCost ?? sj.inputCost, jobCost: L?.jobCost ?? sj.jobCost, at: now });
+      if (action === 'sp-built') {
+        if (sj.built) { sj.built = null; sj.sold = null; } else sj.built = lockCosts();
+      } else if (sj.sold) {
+        sj.sold = null;
+      } else {
+        if (!sj.built) sj.built = lockCosts();
+        sj.sold = { price: L && !L.noMarket ? L.price : sj.price, hub: L && !L.noMarket ? L.hubId : sj.hubId, at: now };
+      }
+      persistSaved(); reprice();
+      break;
+    }
     case 'sell-sort':
       if (state.sellSort.key === key) state.sellSort.dir *= -1; else state.sellSort = { key, dir: key === 'name' || key === 'loc' ? 1 : -1 };
       renderView();
@@ -1063,6 +1258,13 @@ document.addEventListener('click', async (e) => {
 
 document.addEventListener('change', (e) => {
   const t = e.target;
+  if (t.dataset.spPrice) {
+    const [pid, idx] = t.dataset.spPrice.split(':');
+    const sj = state.savedPlans.find((x) => x.id === pid)?.jobs[+idx];
+    const v = parseFloat(t.value);
+    if (sj?.sold && v >= 0) { sj.sold.price = v; persistSaved(); reprice(); }
+    return;
+  }
   if (t.id === 'location') { state.location = t.value === 'all' ? 'all' : t.value; store.set('location', state.location); applyLocation(); return; }
   if (t.dataset.setting) setSetting(t.dataset.setting, t.type === 'checkbox' ? t.checked : t.value);
 });
@@ -1121,5 +1323,6 @@ async function boot() {
   if (state.source === 'esi' && auth.getSession()) loadCharacter();
   else if (state.source === 'paste' && state.pasteText.trim()) analysePaste();
   else if (state.source === 'demo') useSource('demo');
+  else if (state.savedPlans.length) recompute();
 }
 boot().catch((e) => { console.error(e); toast(`Failed to start: ${e.message}`, true); });

@@ -71,7 +71,7 @@ Found a bug, or a number that looks wrong? Please open an issue on the **Issues*
 | Revenue | Units × hub lowest sell (or highest buy) − sales tax − broker fee (broker only when listing sell orders) |
 | Margin | Profit ÷ gross sales |
 | Outlier guard | Hub prices above *N ×* CCP's global average traded price or the region's 30-day average (default 3×) are flagged ⚠ and left out of "best hub" and the plan. These are troll or stale single listings, common for rigs. |
-| Build plan | Greedy: take the rig with the highest profit per run, build as many runs as salvage allows **capped at its sellable runs**, remove the salvage and in-stock inputs it uses, repeat. The plan footer lists every non-salvage input still to buy. **Copy build list** copies the jobs as tab-separated text that pastes into a spreadsheet. **Copy shopping list** copies the inputs to buy, ready for EVE's multibuy window |
+| Build plan | Greedy: take the rig with the highest profit per run, build as many runs as salvage allows **capped at its sellable runs**, remove the salvage and in-stock inputs it uses, repeat. With **Best hub per rig**, each job's hub is re-chosen for the runs actually allocated. The plan footer lists every non-salvage input still to buy. **Save plan** stores the whole plan on the **Saved plans** tab. **Copy build list** copies the jobs as tab-separated text that pastes into a spreadsheet. **Copy shopping list** copies the inputs to buy, ready for EVE's multibuy window |
 
 Defaults assume Accounting V / Broker Relations V, an NPC station in Jita, ME 10 for T1 and ME 2 for invented T2 BPCs.
 Everything can be changed under **Parameters**. If you are logged in and own a blueprint, its real ME is used.
@@ -142,7 +142,21 @@ If you host your own copy, remove or replace the GoatCounter script in `index.ht
 
 ESI calls go to unversioned routes with a `compatibility_date` parameter, set by `COMPAT_DATE` in `js/esi.js`. CCP keeps at least a year of backward compatibility for a given date. To pick up newer ESI behaviour, move the date forward, test Demo mode and a character login, then publish.
 
-### Updating static data after an EVE patch
+### Saved plans
+
+**Save plan** on the Build plan tab stores the full plan (every job, its runs, hub, prices, costs and profit) in the browser, up to 30 plans. Saving is blocked while market data is still loading, so a plan always reflects final prices. The **Saved plans** tab lists each plan as a card (date, hub mode, saved → live profit, built/sold progress). Selecting one shows:
+
+| Column | What it shows |
+|---|---|
+| Built / Sold | Tick boxes per job, kept with the plan. Ticking **Built** locks that job's salvage, input and job costs at the prices of that moment, because you've paid them. Ticking **Sold** locks the sale price, which is editable so you can enter what you actually got. Sold also marks the job built, and unticking Built clears Sold |
+| Sell at | The saved hub. For plans saved with **Best hub per rig**, unsold jobs re-pick their hub live from the active hubs, weighing net proceeds by sale likelihood. A changed hub shows as **saved → new, best hub moved**. Plans saved for a single hub stay on that hub |
+| Unit price / Costs | Saved value → live value, with the % change |
+| Profit now / Δ profit | Live profit with today's order books, taxes, fees and job-cost parameters (locks applied), and the difference from the saved plan |
+| Margin | Saved → live margin, with the change in percentage points |
+
+The summary strip totals saved vs live profit, the overall delta and margin shift, and realised profit on sold jobs against what was planned for them. **Delete this plan** removes the selected plan after a confirmation. The Sell desk's *Since plan* column keeps working as before.
+
+## Updating static data after an EVE patch
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\build-data.ps1

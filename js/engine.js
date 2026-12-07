@@ -201,6 +201,58 @@ export function priceAll(jobs, env) {
 }
 
 /**
+ * Live view of one job from a saved plan.
+ *   sj   = saved job { rigId, runs, mult, hubId, mats:[{t,s,fromStock}], built, sold }
+ *   hubs = hubs it may sell at: every active hub for a "best hub" plan, else just the saved hub
+ * Costs are repriced live until the job is ticked as built (then the costs recorded at that
+ * moment are used); the sale price is live until the job is ticked as sold.
+ */
+export function liveSavedJob(sj, rig, hubs, env) {
+  const { settings } = env;
+  const feeRate = (settings.salesTax + (settings.sellMode === 'sell' ? settings.brokerFee : 0)) / 100;
+  const units = sj.runs * rig.qty;
+  // Non-salvage inputs: keep the saved from-stock / to-buy split.
+  const stock = {};
+  for (const m of sj.mats || []) if (!m.s) stock[m.t] = m.fromStock;
+  const e = { ...env, stock };
+  const job = { rig, mult: sj.mult };
+
+  const withLocks = (r, hubId) => {
+    const costs = sj.built
+      ? { salvageCost: sj.built.salvageCost, inputCost: sj.built.inputCost, jobCost: sj.built.jobCost }
+      : { salvageCost: r?.salvageCost ?? sj.salvageCost, inputCost: r?.inputCost ?? sj.inputCost, jobCost: r?.jobCost ?? sj.jobCost };
+    const cost = costs.salvageCost + costs.inputCost + costs.jobCost;
+    if (sj.sold) {
+      const gross = units * sj.sold.price;
+      const fees = gross * feeRate;
+      const profit = gross - fees - cost;
+      return { hubId: sj.sold.hub, price: sj.sold.price, gross, fees, ...costs, cost, profit, margin: gross ? profit / gross : 0, locked: 'sold', noMarket: false };
+    }
+    if (!r || r.noMarket) return { hubId, ...costs, cost, noMarket: true, hist: r?.hist };
+    const profit = r.gross - r.fees - cost;
+    return {
+      hubId, price: r.price, gross: r.gross, fees: r.fees, ...costs, cost, profit, margin: r.gross ? profit / r.gross : 0,
+      likelihood: r.likelihood, daysToSell: r.daysToSell, hist: r.hist, outlier: r.outlier, noMarket: false,
+      locked: sj.built ? 'built' : null,
+    };
+  };
+
+  if (sj.sold) return { ...withLocks(null, sj.sold.hub), moved: sj.sold.hub !== sj.hubId };
+
+  let best = null, fallback = null;
+  for (const hub of hubs) {
+    const r = withLocks(priceJob(job, sj.runs, hub, e), hub.id);
+    if (hub.id === sj.hubId) fallback = r;
+    if (r.noMarket || r.outlier) continue;
+    // Rank by what you can expect to bank: proceeds the market can absorb, minus costs.
+    const score = (r.gross - r.fees) * Math.min(1, r.likelihood ?? 1) - r.cost;
+    if (!best || score > best.score) best = { ...r, score };
+  }
+  const out = best || fallback || withLocks(null, sj.hubId);
+  return { ...out, moved: out.hubId !== sj.hubId };
+}
+
+/**
  * Appraise a finished rig you already hold: price it at each hub, pick where to sell,
  * and compare with selling in Jita.
  *   holding = { t, qty }, hubs = hubs to consider, jita = the Jita hub (always used for the delta)
@@ -267,13 +319,24 @@ export function buildPlan(jobs, env, planHub) {
   const plan = [];
   const shopping = {};   // typeId → {qty, cost, hubs:Set}
   for (const j of ranked) {
-    const hubId = hubFor(j);
-    const cap = j.hubs[hubId].sellableRuns;
     const salvageRuns = maxRuns(j.rig, remaining, j.mult);
-    const runs = Math.min(salvageRuns, cap);
-    if (runs < 1) continue;
-    const res = priceJob(j, runs, hubById[hubId], { ...env, stock: remaining });
-    if (res.noMarket || res.profit <= 0) continue;
+    if (salvageRuns < 1) continue;
+    // The job board picked its best hub for the maximum run count. The plan may allocate fewer
+    // runs (salvage is shared), so with "best hub" re-pick the hub for the runs actually built.
+    const candidates = planHub === 'best'
+      ? Object.keys(j.hubs).filter((id) => { const r = j.hubs[id]; return hubById[id] && usable(r) && r.perRun > 0 && r.sellableRuns >= 1; })
+      : [planHub];
+    let pick = null;
+    for (const id of candidates) {
+      const cap = j.hubs[id].sellableRuns;
+      const runs = Math.min(salvageRuns, cap);
+      if (runs < 1) continue;
+      const r = priceJob(j, runs, hubById[id], { ...env, stock: remaining });
+      if (r.noMarket || r.profit <= 0) continue;
+      if (!pick || r.profit > pick.res.profit) pick = { hubId: id, res: r, cap, runs };
+    }
+    if (!pick) continue;
+    const { hubId, res, cap, runs } = pick;
     for (const m of res.mats) {
       remaining[m.t] = (remaining[m.t] || 0) - m.fromStock;
       if (m.buy > 0) {
