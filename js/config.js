@@ -22,6 +22,16 @@ export const CLIENT_ID = override.clientId || 'a9be6a63a7e54fcda33042b575fb0cb9'
 export const CALLBACK_URL = override.callbackUrl ||
   (location.origin + location.pathname.replace(/index\.html$/i, ''));
 
+// Ways visitors can support RIGFORGE. The tip button stays hidden while
+// tipUrl is empty, so the panel shows just the Creator Code until a tip page exists.
+export const SUPPORT = {
+  creatorCode: override.creatorCode || 'WADD',
+  creatorImage: 'assets/creator-code.png',   // set to '' to show the code as text instead
+  storeUrl: 'https://store.eveonline.com/',
+  tipUrl: override.tipUrl || 'https://ko-fi.com/waddenderas',
+  tipLabel: override.tipLabel || 'Leave a tip on Ko-fi',
+};
+
 export const SCOPES = [
   'esi-assets.read_assets.v1',          // read hangar contents
   'esi-characters.read_blueprints.v1',  // detect owned blueprints + their ME

@@ -102,6 +102,34 @@ img { display: block; }
 .pilot-name { font: 600 15px/1.1 var(--font-ui); letter-spacing: 0.06em; }
 .pilot-sub { font: 500 10px var(--font-ui); letter-spacing: 0.2em; text-transform: uppercase; color: var(--teal); }
 
+/* creator code */
+.creator-slot { margin-left: auto; }
+.creator-slot + .tq { margin-left: 0; }
+.creator-chip {
+  display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer;
+  border: 1px solid rgba(232, 176, 75, 0.45); background: var(--gold-soft);
+  font: 600 11px var(--font-ui); letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-2);
+}
+.creator-chip b { font: 400 14px var(--font-mono); letter-spacing: 0.12em; color: var(--gold); }
+.creator-chip:hover { border-color: var(--gold); color: var(--text); }
+.creator-chip:focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
+.creator-code {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border: 1px solid rgba(232, 176, 75, 0.35); background: var(--gold-soft);
+}
+.cc-label { display: block; font: 600 10.5px var(--font-ui); letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
+.cc-code { display: block; font: 400 24px/1.2 var(--font-mono); letter-spacing: 0.18em; color: var(--gold); text-shadow: 0 0 14px rgba(232, 176, 75, 0.3); }
+.creator-code.has-img { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 12px 10px; background: rgba(243, 123, 16, 0.06); border-color: rgba(243, 123, 16, 0.35); }
+.cc-img { display: block; padding: 0; border: 0; background: none; cursor: pointer; }
+.cc-img img { width: 100%; height: auto; }
+.cc-img:focus-visible { outline: 1px solid var(--gold); outline-offset: 4px; }
+.support-panel .panel-head h2::before { background: var(--gold); box-shadow: 0 0 8px var(--gold); }
+a.btn { text-decoration: none; text-align: center; }
+/* Ko-fi tip button: Ko-fi's classic button blue with their cup mark (via Simple Icons) */
+.btn.kofi { --kofi: #29abe0; color: #fff; background: var(--kofi); border-color: var(--kofi); padding: 10px 14px; font-size: 13px; gap: 10px; }
+.btn.kofi:hover { background: color-mix(in srgb, var(--kofi) 85%, #fff); color: #fff; }
+.btn.kofi svg { width: 22px; height: 22px; }
+
 /* ── buttons & inputs ─────────────────────────────────────────────────────── */
 .btn {
   --c: var(--accent);
@@ -450,6 +478,7 @@ code, .code { font: 12px var(--font-mono); background: rgba(63, 208, 255, 0.08);
 @media (max-width: 640px) {
   .topbar { flex-wrap: wrap; padding: 10px 16px; gap: 10px 16px; }
   .tq { margin-left: 0; order: 3; }
+  .creator-slot { display: none; }
   .pilot { margin-left: auto; }
   .brand-sub { display: none; }
   .kpi .v { font-size: 21px; }

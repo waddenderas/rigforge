@@ -1,4 +1,4 @@
-import { HUBS, DEFAULT_SETTINGS, CALLBACK_URL, SCOPES } from './config.js';
+import { HUBS, DEFAULT_SETTINGS, CALLBACK_URL, SCOPES, SUPPORT } from './config.js';
 import * as auth from './auth.js';
 import * as esi from './esi.js';
 import { findJobs, priceAll, buildPlan, isOutlier, usable, summarizeHistory, histKey, appraiseHolding, sizeMatches, migrateSize, RIG_SIZES, liveSavedJob } from './engine.js';
@@ -447,7 +447,7 @@ function reprice() {
 
 // ── rendering ───────────────────────────────────────────────────────────────
 function renderAll() {
-  renderPilot(); renderSource(); renderStock(); renderSettings(); renderKpis(); renderToolbar(); renderView();
+  renderPilot(); renderSource(); renderStock(); renderSettings(); renderSupport(); renderKpis(); renderToolbar(); renderView();
   $('#data-stamp').textContent = state.data ? `SDE ${state.data.generated.slice(0, 10)} · ${state.data.rigs.length} rig blueprints` : '';
 }
 
@@ -569,6 +569,27 @@ function renderSettings() {
       <div class="field full">${chk('ownedOnly', 'Only list rigs whose blueprint I own')}</div>
       <p class="hint full">Owned-blueprint options need an ESI link. T2 rig blueprints come from invention, typically ME 2.</p>
     </div>`)}`;
+}
+
+function renderSupport() {
+  const code = esc(SUPPORT.creatorCode);
+  $('#creator-chip').innerHTML = `<button class="creator-chip" data-action="copy-code" title="Copy my EVE Partner Creator Code"><span>Creator Code</span><b>${code}</b></button>`;
+  const tip = SUPPORT.tipUrl
+    ? `<a class="btn kofi block" href="${esc(SUPPORT.tipUrl)}" target="_blank" rel="noopener" data-action="tip"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11.351 2.715c-2.7 0-4.986.025-6.83.26C2.078 3.285 0 5.154 0 8.61c0 3.506.182 6.13 1.585 8.493 1.584 2.701 4.233 4.182 7.662 4.182h.83c4.209 0 6.494-2.234 7.637-4a9.5 9.5 0 0 0 1.091-2.338C21.792 14.688 24 12.22 24 9.208v-.415c0-3.247-2.13-5.507-5.792-5.87-1.558-.156-2.65-.208-6.857-.208m0 1.947c4.208 0 5.09.052 6.571.182 2.624.311 4.13 1.584 4.13 4v.39c0 2.156-1.792 3.844-3.87 3.844h-.935l-.156.649c-.208 1.013-.597 1.818-1.039 2.546-.909 1.428-2.545 3.064-5.922 3.064h-.805c-2.571 0-4.831-.883-6.078-3.195-1.09-2-1.298-4.155-1.298-7.506 0-2.181.857-3.402 3.012-3.714 1.533-.233 3.559-.26 6.39-.26m6.547 2.287c-.416 0-.65.234-.65.546v2.935c0 .311.234.545.65.545 1.324 0 2.051-.754 2.051-2s-.727-2.026-2.052-2.026m-10.39.182c-1.818 0-3.013 1.48-3.013 3.142 0 1.533.858 2.857 1.949 3.897.727.701 1.87 1.429 2.649 1.896a1.47 1.47 0 0 0 1.507 0c.78-.467 1.922-1.195 2.623-1.896 1.117-1.039 1.974-2.364 1.974-3.897 0-1.662-1.247-3.142-3.039-3.142-1.065 0-1.792.545-2.338 1.298-.493-.753-1.246-1.298-2.312-1.298"/></svg>${esc(SUPPORT.tipLabel)}</a>`
+    : '';
+  $('#support-panel').innerHTML = `
+    <div class="panel-head"><h2>Support RIGFORGE</h2></div>
+    <div class="panel-body stack">
+      <p class="hint">RIGFORGE is free to use. If it has made you some ISK and you'd like to say thanks, ${SUPPORT.tipUrl ? 'here are two ways' : "here's the easiest way"}.</p>
+      <div class="creator-code${SUPPORT.creatorImage ? ' has-img' : ''}">
+        ${SUPPORT.creatorImage
+          ? `<button class="cc-img" data-action="copy-code" title="Click to copy"><img src="${esc(SUPPORT.creatorImage)}" alt="EVE Partner Creator Code: ${code}" width="924" height="152"></button>`
+          : `<div><span class="cc-label">EVE Partner Creator Code</span><b class="cc-code">${code}</b></div>`}
+        <button class="btn gold sm" data-action="copy-code">${SUPPORT.creatorImage ? 'Copy code' : 'Copy'}</button>
+      </div>
+      <p class="hint">Enter it at checkout in the <a href="${esc(SUPPORT.storeUrl)}" target="_blank" rel="noopener">EVE Store</a> when you buy PLEX, Omega or packs. You pay the same price and 5% goes to <b>Wadd Enderas</b>, who builds this tool.</p>
+      ${tip}
+    </div>`;
 }
 
 function planTotal(p) { return p ? p.plan.reduce((s, x) => s + x.res.profit, 0) : 0; }
@@ -1217,6 +1238,12 @@ document.addEventListener('click', async (e) => {
       try { await navigator.clipboard.writeText(txt); toast(`Shopping list copied (${shop.length} items). Paste it into the multibuy window in game.`); } catch { toast('Clipboard unavailable.', true); }
       break;
     }
+    case 'copy-code':
+      try { await navigator.clipboard.writeText(SUPPORT.creatorCode); toast(`Creator Code ${SUPPORT.creatorCode} copied. Paste it at checkout in the EVE Store.`); }
+      catch { toast(`Creator Code: ${SUPPORT.creatorCode}`); }
+      track('creator-code-copy');
+      break;
+    case 'tip': track('tip-click'); break;
     case 'sp-select': state.selectedPlan = value; renderAll(); break;
     case 'sp-delete': {
       const p = state.savedPlans.find((x) => x.id === state.selectedPlan) || state.savedPlans[0];
