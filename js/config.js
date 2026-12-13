@@ -30,6 +30,8 @@ export const SUPPORT = {
   storeUrl: 'https://store.eveonline.com/',
   tipUrl: override.tipUrl || 'https://ko-fi.com/waddenderas',
   tipLabel: override.tipLabel || 'Leave a tip on Ko-fi',
+  // Discord invite for feedback, bug reports and feature requests ('' hides it)
+  discordUrl: override.discordUrl || 'https://discord.gg/2MRzXEt7uf',
 };
 
 export const SCOPES = [

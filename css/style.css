@@ -129,6 +129,11 @@ a.btn { text-decoration: none; text-align: center; }
 .btn.kofi { --kofi: #29abe0; color: #fff; background: var(--kofi); border-color: var(--kofi); padding: 10px 14px; font-size: 13px; gap: 10px; }
 .btn.kofi:hover { background: color-mix(in srgb, var(--kofi) 85%, #fff); color: #fff; }
 .btn.kofi svg { width: 22px; height: 22px; }
+/* Discord feedback button: Discord's brand blurple with their mark (via Simple Icons) */
+.support-feedback { border-top: 1px solid var(--line); }
+.btn.discord { --discord: #5865f2; color: #fff; background: var(--discord); border-color: var(--discord); padding: 10px 14px; font-size: 13px; gap: 10px; }
+.btn.discord:hover { background: color-mix(in srgb, var(--discord) 85%, #fff); color: #fff; }
+.btn.discord svg { width: 22px; height: 22px; }
 
 /* ── buttons & inputs ─────────────────────────────────────────────────────── */
 .btn {
